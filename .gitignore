@@ -1,0 +1,35 @@
+# Secrets and local configuration
+**/src/main/resources/application.properties
+**/src/main/resources/application-*.properties
+.env
+.env.*
+!.env.example
+
+# Credentials and private keys
+*.pem
+*.key
+*.p12
+*.jks
+
+# Build output
+**/target/
+**/build/
+
+# IDE files
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+
+# Logs
+*.log
+
+# Personal files and backups
+*.pdf
+*.docx
+*.zip
+
+banking-auth-service/banking-auth-service-clean/
+
+banking-auth-service/banking-auth-service-clean/
