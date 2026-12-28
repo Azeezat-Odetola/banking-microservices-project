@@ -33,3 +33,11 @@
 banking-auth-service/banking-auth-service-clean/
 
 banking-auth-service/banking-auth-service-clean/
+
+# All Spring Boot application configuration files
+**/application.properties
+**/application-*.properties
+
+# Additional environment and secret files
+**/.env
+**/.env.*

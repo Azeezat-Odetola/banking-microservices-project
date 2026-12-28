@@ -217,4 +217,74 @@ private final SecureRandom random = new SecureRandom();
 
         return account;
     }
+
+
+    @Override
+    @Transactional
+    public Account reverseDebit(
+            Long accountId,
+            BigDecimal amount,
+            String currency,
+            String transactionReference
+    ) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidAccountOperationException(
+                    "Reversal amount must be greater than zero"
+            );
+        }
+
+        Account account = accountRepository.findByIdForUpdate(accountId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Account not found"));
+
+        // Check whether this reversal has already been processed
+        boolean alreadyReversed = accountOperationRepository
+                .existsByTransactionReferenceAndAccountIdAndOperationType(
+                        transactionReference,
+                        accountId,
+                        AccountOperationType.REVERSAL_CREDIT
+                );
+
+        if (alreadyReversed) {
+            return account;
+        }
+
+        // A reversal is only valid if the original debit exists
+        boolean originalDebitExists = accountOperationRepository
+                .existsByTransactionReferenceAndAccountIdAndOperationType(
+                        transactionReference,
+                        accountId,
+                        AccountOperationType.DEBIT
+                );
+
+        if (!originalDebitExists) {
+            throw new InvalidAccountOperationException(
+                    "Original debit operation not found"
+            );
+        }
+
+        if (!account.getCurrency().equalsIgnoreCase(currency)) {
+            throw new InvalidAccountOperationException("Currency mismatch");
+        }
+
+        // Restore the debited amount
+        account.setAccountBalance(
+                account.getAccountBalance().add(amount)
+        );
+
+        accountRepository.save(account);
+
+        // Record the compensation separately
+        AccountOperation reversal = new AccountOperation();
+        reversal.setTransactionReference(transactionReference);
+        reversal.setAccountId(accountId);
+        reversal.setOperationType(AccountOperationType.REVERSAL_CREDIT);
+        reversal.setAmount(amount);
+        reversal.setCurrency(currency);
+
+        accountOperationRepository.save(reversal);
+
+        return account;
+    }
+
 }

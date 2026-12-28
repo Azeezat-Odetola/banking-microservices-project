@@ -14,4 +14,9 @@ public interface AccountOperationRepository
             Long accountId,
             AccountOperationType operationType
     );
+    boolean existsByTransactionReferenceAndAccountIdAndOperationType(
+            String transactionReference,
+            Long accountId,
+            AccountOperationType operationType
+    );
 }

@@ -23,4 +23,12 @@ public interface AccountServiceClient {
             @PathVariable("accountId") Long accountId,
             @RequestBody AccountOperationRequest request
     );
+
+
+    @PostMapping("/api/account/{accountId}/reverse-debit")
+    void reverseDebitAccount(
+            @PathVariable("accountId") Long accountId,
+            @RequestBody AccountOperationRequest request
+    );
+
 }

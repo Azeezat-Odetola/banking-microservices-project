@@ -4,7 +4,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
-@EnableFeignClients
+@EnableFeignClients(basePackages = "com.azeezat.transaction.service.client")
 public class BankingTransactionServiceApplication {
 
 	public static void main(String[] args) {

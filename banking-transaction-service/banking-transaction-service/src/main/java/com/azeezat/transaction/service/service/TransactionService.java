@@ -1,9 +1,9 @@
 package com.azeezat.transaction.service.service;
 
 import com.azeezat.transaction.service.dto.*;
-
-import java.util.List;
-
+import org.springframework.data.domain.Page;
+import com.azeezat.transaction.service.entity.TransactionType;
+import com.azeezat.transaction.service.entity.TransactionStatus;
 public interface TransactionService {
 
     TransactionResponse deposit(DepositRequest request);
@@ -13,5 +13,13 @@ public interface TransactionService {
     TransactionResponse transfer(TransferRequest request);
     TransactionResponse getTransactionByReference(String reference);
 
-    List<TransactionResponse> getAccountTransactions(Long accountId);
+
+    Page<TransactionResponse> getAccountTransactions(
+            Long accountId,
+            TransactionType transactionType,
+            TransactionStatus transactionStatus,
+            int page,
+            int size
+    );
+
 }

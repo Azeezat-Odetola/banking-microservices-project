@@ -11,7 +11,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.web.bind.annotation.RequestParam;
+
+
+import com.azeezat.transaction.service.entity.TransactionType;
+import com.azeezat.transaction.service.entity.TransactionStatus;
+
+
 
 @RestController
 @RequestMapping("/api/transactions")
@@ -60,11 +67,28 @@ public class TransactionController {
     }
 
     @GetMapping("/account/{accountId}")
-    public ResponseEntity<List<TransactionResponse>> getAccountTransactions(
-            @PathVariable Long accountId) {
+    public ResponseEntity<Page<TransactionResponse>> getAccountTransactions(
+            @PathVariable Long accountId,
+            @RequestParam(required = false) TransactionType type,
+            @RequestParam(required = false) TransactionStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size
+    ) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException(
+                    "Page must be non-negative and size must be between 1 and 100"
+            );
+        }
 
         return ResponseEntity.ok(
-                transactionService.getAccountTransactions(accountId)
+                transactionService.getAccountTransactions(
+                        accountId,
+                        type,
+                        status,
+                        page,
+                        size
+                )
         );
     }
+
 }

@@ -25,4 +25,11 @@ public interface AccountService  {
              String currency,
              String transactionReference
      );
+
+     Account reverseDebit(
+             Long accountId,
+             BigDecimal amount,
+             String currency,
+             String transactionReference
+     );
 }

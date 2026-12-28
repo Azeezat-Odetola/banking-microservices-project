@@ -8,16 +8,24 @@ import com.azeezat.transaction.service.repository.LedgerEntryRepository;
 import org.springframework.stereotype.Service;
 
 import com.azeezat.transaction.service.exception.TransactionNotFoundException;
-
 import com.azeezat.transaction.service.entity.Transaction;
 import com.azeezat.transaction.service.entity.TransactionType;
 import com.azeezat.transaction.service.entity.TransactionStatus;
 import com.azeezat.transaction.service.entity.LedgerEntry;
 import com.azeezat.transaction.service.entity.LedgerEntryType;
-import com.azeezat.transaction.service.client.AccountServiceClient;
 import com.azeezat.transaction.service.util.TransactionReferenceGenerator;
 
-import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+
+
+import com.azeezat.transaction.service.event.TransactionEvent;
+import com.azeezat.transaction.service.event.TransactionEventProducer;
+
+
+
 
 @Service
 public class TransactionServiceImpl implements TransactionService {
@@ -25,11 +33,31 @@ public class TransactionServiceImpl implements TransactionService {
     private final TransactionRepository transactionRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
     private final AccountServiceClient accountServiceClient;
+    private final TransactionEventProducer transactionEventProducer;
 
-    public TransactionServiceImpl(TransactionRepository transactionRepository, LedgerEntryRepository ledgerEntryRepository, AccountServiceClient accountServiceClient) {
+    public TransactionServiceImpl(TransactionRepository transactionRepository, LedgerEntryRepository ledgerEntryRepository, AccountServiceClient accountServiceClient, TransactionEventProducer transactionEventProducer) {
         this.transactionRepository = transactionRepository;
         this.ledgerEntryRepository = ledgerEntryRepository;
         this.accountServiceClient = accountServiceClient;
+        this.transactionEventProducer = transactionEventProducer;
+    }
+
+    private void publishTransactionCompletedEvent(Transaction transaction) {
+
+        TransactionEvent event = new TransactionEvent(
+                "TRANSACTION_COMPLETED",
+                transaction.getTransactionReference(),
+                transaction.getSourceAccountId(),
+                transaction.getDestinationAccountId(),
+                transaction.getAmount(),
+                transaction.getCurrency(),
+                String.valueOf(transaction.getTransactionType()),
+                transaction.getDescription(),
+                transaction.getCreatedAt().toString()
+        );
+
+
+        transactionEventProducer.publishTransactionCompletedEvent(event);
     }
 
 
@@ -57,13 +85,23 @@ public class TransactionServiceImpl implements TransactionService {
         transaction.setTransactionStatus(TransactionStatus.PROCESSING);
         transactionRepository.save(transaction);
 
-        // 5. Ask Account Service to credit the account
-        accountServiceClient.creditAccount(
-                request.getAccountId(),
-                request.getAmount(),
-                request.getCurrency(),
-                reference
-        );
+        // 5
+        AccountOperationRequest operationRequest = new AccountOperationRequest();
+
+        operationRequest.setAmount(request.getAmount());
+        operationRequest.setCurrency(request.getCurrency());
+        operationRequest.setTransactionReference(reference);
+
+        try {
+            accountServiceClient.creditAccount(
+                    request.getAccountId(),
+                    operationRequest
+            );
+        } catch (RuntimeException ex) {
+            transaction.setTransactionStatus(TransactionStatus.FAILED);
+            transactionRepository.save(transaction);
+            throw ex;
+        }
 
         // 6. Create a ledger entry
         LedgerEntry ledgerEntry = new LedgerEntry();
@@ -79,7 +117,7 @@ public class TransactionServiceImpl implements TransactionService {
         // 7. Mark the transaction as successful
         transaction.setTransactionStatus(TransactionStatus.SUCCESSFUL);
         transactionRepository.save(transaction);
-
+        publishTransactionCompletedEvent(transaction);
         // 8. Return the transaction response
         return mapToResponse(transaction);
     }
@@ -101,8 +139,6 @@ public class TransactionServiceImpl implements TransactionService {
 
         return response;
     }
-
-
 
 
     @Override
@@ -129,13 +165,24 @@ public class TransactionServiceImpl implements TransactionService {
         transaction.setTransactionStatus(TransactionStatus.PROCESSING);
         transactionRepository.save(transaction);
 
-        // 5. Request account debit
-        accountServiceClient.debitAccount(
-                request.getAccountId(),
-                request.getAmount(),
-                request.getCurrency(),
-                reference
-        );
+        // 5.
+
+        AccountOperationRequest operationRequest = new AccountOperationRequest();
+
+        operationRequest.setAmount(request.getAmount());
+        operationRequest.setCurrency(request.getCurrency());
+        operationRequest.setTransactionReference(reference);
+
+        try {
+            accountServiceClient.debitAccount(
+                    request.getAccountId(),
+                    operationRequest
+            );
+        } catch (RuntimeException ex) {
+            transaction.setTransactionStatus(TransactionStatus.FAILED);
+            transactionRepository.save(transaction);
+            throw ex;
+        }
 
         // 6. Create debit ledger entry
         LedgerEntry ledgerEntry = new LedgerEntry();
@@ -151,11 +198,10 @@ public class TransactionServiceImpl implements TransactionService {
         // 7. Mark transaction as successful
         transaction.setTransactionStatus(TransactionStatus.SUCCESSFUL);
         transactionRepository.save(transaction);
-
+        publishTransactionCompletedEvent(transaction);
         // 8. Return response
         return mapToResponse(transaction);
     }
-
 
 
     @Override
@@ -187,21 +233,57 @@ public class TransactionServiceImpl implements TransactionService {
         transaction.setTransactionStatus(TransactionStatus.PROCESSING);
         transactionRepository.save(transaction);
 
-        // 5. Debit source account
-        accountServiceClient.debitAccount(
-                request.getSourceAccountId(),
-                request.getAmount(),
-                request.getCurrency(),
-                reference
-        );
+        AccountOperationRequest operationRequest = new AccountOperationRequest();
 
-        // 6. Credit destination account
-        accountServiceClient.creditAccount(
-                request.getDestinationAccountId(),
-                request.getAmount(),
-                request.getCurrency(),
-                reference
-        );
+        operationRequest.setAmount(request.getAmount());
+        operationRequest.setCurrency(request.getCurrency());
+        operationRequest.setTransactionReference(reference);
+
+// Step 1: Debit source account
+        try {
+            accountServiceClient.debitAccount(
+                    request.getSourceAccountId(),
+                    operationRequest
+            );
+        } catch (RuntimeException ex) {
+            transaction.setTransactionStatus(TransactionStatus.FAILED);
+            transactionRepository.save(transaction);
+            throw ex;
+        }
+
+// Step 2: Credit destination account
+        try {
+            accountServiceClient.creditAccount(
+                    request.getDestinationAccountId(),
+                    operationRequest
+            );
+        } catch (RuntimeException creditException) {
+
+            // Destination credit failed. Restore source account.
+            try {
+                accountServiceClient.reverseDebitAccount(
+                        request.getSourceAccountId(),
+                        operationRequest
+                );
+
+                transaction.setTransactionStatus(TransactionStatus.REVERSED);
+                transactionRepository.save(transaction);
+
+            } catch (RuntimeException reversalException) {
+
+                // Compensation failed. Keep transaction visible for recovery.
+                transactionRepository.save(transaction);
+
+                throw new IllegalStateException(
+                        "Transfer failed and debit reversal also failed. "
+                                + "Manual reconciliation is required.",
+                        reversalException
+                );
+            }
+
+            throw creditException;
+        }
+
 
         // 7. Create debit ledger entry
         LedgerEntry debitEntry = new LedgerEntry();
@@ -228,6 +310,8 @@ public class TransactionServiceImpl implements TransactionService {
         // 9. Mark transaction as successful
         transaction.setTransactionStatus(TransactionStatus.SUCCESSFUL);
         transactionRepository.save(transaction);
+        publishTransactionCompletedEvent(transaction);
+
 
         // 10. Return response
         return mapToResponse(transaction);
@@ -247,13 +331,26 @@ public class TransactionServiceImpl implements TransactionService {
         return mapToResponse(transaction);
     }
 
-    @Override
-    public List<TransactionResponse> getAccountTransactions(Long accountId) {
 
-        return transactionRepository
-                .findBySourceAccountIdOrDestinationAccountId(accountId, accountId)
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+    @Override
+    public Page<TransactionResponse> getAccountTransactions(
+            Long accountId,
+            TransactionType transactionType,
+            TransactionStatus transactionStatus,
+            int page,
+            int size
+    ) {
+        Pageable pageable = PageRequest.of(
+                page,
+                size,
+                Sort.by("createdAt").descending()
+        );
+
+        return transactionRepository.findAccountTransactions(
+                accountId,
+                transactionType,
+                transactionStatus,
+                pageable
+        ).map(this::mapToResponse);
     }
 }

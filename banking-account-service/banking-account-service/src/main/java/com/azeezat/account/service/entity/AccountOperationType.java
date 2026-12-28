@@ -2,5 +2,7 @@ package com.azeezat.account.service.entity;
 
 public enum AccountOperationType {
     CREDIT,
-    DEBIT
+    DEBIT,
+    REVERSAL_CREDIT,
+    REVERSAL_DEBIT
 }

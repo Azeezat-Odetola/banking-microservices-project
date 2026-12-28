@@ -75,4 +75,21 @@ private final AccountService accountService;
 
         return ResponseEntity.ok(account);
     }
+
+
+    @PostMapping("/{accountId}/reverse-debit")
+    public ResponseEntity<Account> reverseDebit(
+            @PathVariable Long accountId,
+            @Valid @RequestBody AccountOperationRequest request
+    ) {
+        Account account = accountService.reverseDebit(
+                accountId,
+                request.getAmount(),
+                request.getCurrency(),
+                request.getTransactionReference()
+        );
+
+        return ResponseEntity.ok(account);
+    }
+
 }
